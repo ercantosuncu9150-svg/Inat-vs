@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>⚡ TELEGRAM SENDER PRO | KESİNTİSİZ ARKA PLAN</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: radial-gradient(circle at 20% 30%, #0a0f1a, #030712); min-height: 100vh; padding: 20px; }
+        .glass { background: rgba(15, 25, 45, 0.7); backdrop-filter: blur(16px); border-radius: 40px; border: 1px solid rgba(0, 255, 255, 0.3); box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+        .glow { background: linear-gradient(135deg, #2dd4bf, #06b6d4); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
+        .btn { background: #0f172a; border: 1px solid #2dd4bf; border-radius: 60px; padding: 10px 24px; color: #cffafe; cursor: pointer; transition: 0.2s; font-weight: 600; }
+        .btn:hover { background: #2dd4bf20; box-shadow: 0 0 12px #2dd4bf; transform: translateY(-2px); }
+        .btn-primary { background: linear-gradient(95deg, #0f766e, #14b8a6); border: none; color: white; }
+        .btn-danger { border-color: #f43f5e; }
+        .led { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 8px; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { opacity: 0.4; } 100% { opacity: 1; } }
+        .led-green { background: #10b981; box-shadow: 0 0 8px #10b981; }
+        .led-red { background: #6b7280; animation: none; }
+        .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 24px; margin-bottom: 32px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #334155; color: #cbd5e6; }
+        th { color: #2dd4bf; }
+        .delete-msg { background: #ef444430; border: none; padding: 4px 12px; border-radius: 20px; color: #fca5a5; cursor: pointer; }
+        .status-text { font-size: 0.85rem; color: #94a3b8; }
+        input, textarea { background: #0f172a; border: 1px solid #334155; border-radius: 28px; padding: 12px 18px; color: white; outline: none; }
+        input:focus, textarea:focus { border-color: #2dd4bf; }
+        .badge { background: #0f172a; padding: 4px 12px; border-radius: 40px; font-size: 0.7rem; display: inline-block; }
+    </style>
+</head>
+<body>
+
+<div style="max-width: 1500px; margin: 0 auto;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 32px;">
+        <div>
+            <h1 style="font-size: 2.2rem;">⚡ <span class="glow">TELEGRAM SENDER PRO</span></h1>
+            <p style="color: #7e8aa2;">🔋 <span id="keepAwakeStatus">🟢 WakeLock AKTİF</span> | Arka planda asla durmaz!</p>
+        </div>
+        <button id="addBotBtn" class="btn btn-primary" style="padding: 12px 32px;">➕ YENİ BOT EKLE</button>
+    </div>
+
+    <div id="botsContainer" class="bot-grid"></div>
+
+    <div class="glass" style="padding: 28px; margin-top: 16px;">
+        <h2 style="font-size: 1.5rem; margin-bottom: 20px;">📚 GLOBAL MESAJ HAVUZU</h2>
+        <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px;">
+            <textarea id="msgInput" rows="2" placeholder="Mesaj yazın (emoji yasak, otomatik temizlenir)" style="flex: 2;"></textarea>
+            <button id="addMsgBtn" class="btn">➕ Ekle</button>
+            <button id="clearMsgsBtn" class="btn btn-danger">🗑️ Tümünü Sil</button>
+        </div>
+        <div style="overflow-x: auto;">
+            <table id="msgTable">
+                <thead><tr><th>#</th><th>Mesaj</th><th>İşlem</th></tr></thead>
+                <tbody id="msgTableBody"></tbody>
+            </table>
+        </div>
+        <div class="badge" style="margin-top: 16px;">♾️ Sonsuz döngü: sırayla gider, bitince başa sarar</div>
+    </div>
+</div>
+
+<script>
+    // ========== STORAGE ==========
+    let globalMessages = [];
+    let bots = [];
+    let wakeLock = null;
+    let keepAliveInterval = null;
+    let isPageActive = true;
+
+    // Storage keys
+    const KEY_MSGS = "tg_pro_msgs";
+    const KEY_BOTS = "tg_pro_bots";
+
+    // Emoji temizleme
+    function cleanText(txt) {
+        return txt.replace(/[\u{1F600}-\u{1F6FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F900}-\u{1F9FF}]|[\u{1F300}-\u{1F5FF}]|[\u{1F680}-\u{1F6FF}]|[\u{1F700}-\u{1F77F}]|[\u{1F780}-\u{1F7FF}]|[\u{1F800}-\u{1F8FF}]|[\u{1F900}-\u{1F9FF}]|[\u{1FA00}-\u{1FA6F}]|[\u{1FA70}-\u{1FAFF}]|[\u{FE0F}]/gu, '').trim();
+    }
+
+    // Mesaj yönetimi
+    function addMessage(text) {
+        let clean = cleanText(text);
+        if (!clean) { alert("Emoji kullanmayın! Sadece metin."); return false; }
+        globalMessages.push({ id: Date.now() + Math.random(), text: clean });
+        saveMessages();
+        renderMessages();
+        return true;
+    }
+
+    function deleteMessage(id) {
+        globalMessages = globalMessages.filter(m => m.id !== id);
+        saveMessages();
+        renderMessages();
+        // bot indexlerini düzelt
+        bots.forEach(b => { if (b.currentIndex >= globalMessages.length && globalMessages.length) b.currentIndex = 0; });
+        saveBots();
+        renderBots();
+    }
+
+    function clearAllMessages() {
+        if (confirm("Tüm mesajlar silinecek?")) {
+            globalMessages = [];
+            saveMessages();
+            renderMessages();
+            bots.forEach(b => { b.currentIndex = 0; });
+            saveBots();
+            renderBots();
+        }
+    }
+
+    // Bot yönetimi
+    function addBot(name, token, chatId, speed = 2500) {
+        const newBot = {
+            id: Date.now() + Math.random() * 10000,
+            name: name.trim() || "Bot",
+            token: token.trim(),
+            chatId: chatId.trim(),
+            speedMs: speed,
+            isRunning: false,
+            currentIndex: 0,
+            intervalId: null
+        };
+        bots.push(newBot);
+        saveBots();
+        renderBots();
+        return newBot;
+    }
+
+    function deleteBot(id) {
+        const bot = bots.find(b => b.id === id);
+        if (bot && bot.intervalId) clearInterval(bot.intervalId);
+        bots = bots.filter(b => b.id !== id);
+        saveBots();
+        renderBots();
+    }
+
+    // TELEGRAM GÖNDER
+    async function sendMessage(botToken, chatId, text) {
+        const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, text: text, parse_mode: 'HTML' })
+            });
+            const data = await res.json();
+            return { success: data.ok, error: data.description };
+        } catch (err) { return { success: false, error: err.message }; }
+    }
+
+    // Bot gönderme işlemi (sonsuz döngü)
+    async function processBot(botId) {
+        const bot = bots.find(b => b.id === botId);
+        if (!bot || !bot.isRunning) return;
+        if (globalMessages.length === 0) {
+            stopBot(botId);
+            updateBotStatus(botId, "⚠️ Mesaj yok, durduruldu", false);
+            return;
+        }
+        if (bot.currentIndex >= globalMessages.length) bot.currentIndex = 0;
+        const msg = globalMessages[bot.currentIndex];
+        if (!msg) return;
+
+        updateBotStatus(botId, `📤 Gönderiliyor: ${msg.text.substring(0, 40)}...`, true);
+        
+        const result = await sendMessage(bot.token, bot.chatId, msg.text);
+        
+        if (result.success) {
+            bot.currentIndex++;
+            if (bot.currentIndex >= globalMessages.length) bot.currentIndex = 0;
+            updateBotStatus(botId, `✅ Gönderildi (${bot.currentIndex}/${globalMessages.length || 0})`, true);
+            updateBotUI(botId);
+        } else {
+            updateBotStatus(botId, `❌ HATA: ${result.error.substring(0, 50)} - Durduruldu`, false);
+            stopBot(botId);
+        }
+        saveBots();
+        updateBotUI(botId);
+    }
+
+    function startBot(botId) {
+        const bot = bots.find(b => b.id === botId);
+        if (!bot) return;
+        if (globalMessages.length === 0) {
+            alert("Mesaj havuzu boş! Önce mesaj ekleyin.");
+            return;
+        }
+        if (bot.intervalId) clearInterval(bot.intervalId);
+        bot.isRunning = true;
+        // Kritik: setInterval'i arka planda çalışmaya zorlamak için minimum 100ms'de kontrol
+        bot.intervalId = setInterval(async () => {
+            if (bot.isRunning) await processBot(bot.id);
+        }, bot.speedMs);
+        saveBots();
+        updateBotUI(botId);
+        updateBotStatus(botId, "🟢 Çalışıyor (sonsuz döngü)", true);
+    }
+
+    function stopBot(botId) {
+        const bot = bots.find(b => b.id === botId);
+        if (bot && bot.intervalId) {
+            clearInterval(bot.intervalId);
+            bot.intervalId = null;
+        }
+        if (bot) bot.isRunning = false;
+        saveBots();
+        updateBotUI(botId);
+        if(bot) updateBotStatus(botId, "⏹️ Durduruldu", false);
+    }
+
+    function updateBotSpeed(botId, newSpeed) {
+        const bot = bots.find(b => b.id === botId);
+        if (bot) {
+            bot.speedMs = newSpeed;
+            if (bot.isRunning) {
+                // restart interval
+                if (bot.intervalId) clearInterval(bot.intervalId);
+                bot.intervalId = setInterval(async () => {
+                    if (bot.isRunning) await processBot(bot.id);
+                }, bot.speedMs);
+            }
+            saveBots();
+            updateBotUI(botId);
+        }
+    }
+
+    // UI Render
+    function renderMessages() {
+        const tbody = document.getElementById('msgTableBody');
+        if (!globalMessages.length) {
+            tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">📭 Mesaj yok</td></tr>';
+            return;
+        }
+        tbody.innerHTML = '';
+        globalMessages.forEach((msg, idx) => {
+            const row = tbody.insertRow();
+            row.insertCell(0).innerText = idx + 1;
+            row.insertCell(1).innerHTML = `<div style="word-break:break-word;">${escapeHtml(msg.text)}</div>`;
+            const delCell = row.insertCell(2);
+            const btn = document.createElement('button');
+            btn.innerText = 'Sil';
+            btn.className = 'delete-msg';
+            btn.onclick = () => deleteMessage(msg.id);
+            delCell.appendChild(btn);
+        });
+    }
+
+    function renderBots() {
+        const container = document.getElementById('botsContainer');
+        if (!container) return;
+        if (bots.length === 0) {
+            container.innerHTML = `<div class="glass" style="padding: 50px; text-align:center; grid-column:1/-1;">🤖 Henüz bot yok. "Yeni Bot Ekle" ile başlayın.</div>`;
+            return;
+        }
+        container.innerHTML = '';
+        bots.forEach(bot => {
+            const card = document.createElement('div');
+            card.className = 'glass';
+            card.style.padding = '20px';
+            card.id = `bot-card-${bot.id}`;
+            card.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:start; flex-wrap:wrap;">
+                    <div>
+                        <h3 style="color:white;">🤖 ${escapeHtml(bot.name)}</h3>
+                        <div style="font-size:0.7rem; color:#6b8c9e;">Token: ${bot.token.substring(0,12)}... | Chat: ${bot.chatId}</div>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button class="btn toggle-btn" data-id="${bot.id}" style="padding:6px 18px;">${bot.isRunning ? '⏸️ Durdur' : '▶️ Başlat'}</button>
+                        <button class="btn btn-danger delete-btn" data-id="${bot.id}" style="padding:6px 18px;">🗑️ Sil</button>
+                    </div>
+                </div>
+                <div style="margin: 16px 0;">
+                    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+                        <span>⚡ Hız:</span>
+                        <input type="range" min="500" max="10000" step="100" value="${bot.speedMs}" class="speed-slider" data-id="${bot.id}" style="flex:1;">
+                        <span id="speed-val-${bot.id}">${(bot.speedMs/1000).toFixed(1)} sn</span>
+                    </div>
+                </div>
+                <div>
+                    <span class="led ${bot.isRunning ? 'led-green' : 'led-red'}" id="led-${bot.id}"></span>
+                    <span id="status-${bot.id}" class="status-text">${bot.isRunning ? '🟢 Çalışıyor' : '⚪ Durduruldu'}</span>
+                </div>
+                <div style="margin-top: 10px; font-size:0.7rem; color:#5b8f9c;">📌 Sıra: ${bot.currentIndex+1} / ${globalMessages.length || 0}</div>
+            `;
+            container.appendChild(card);
+
+            // Events
+            const slider = card.querySelector('.speed-slider');
+            const speedSpan = document.getElementById(`speed-val-${bot.id}`);
+            slider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                speedSpan.innerText = (val/1000).toFixed(1) + " sn";
+                updateBotSpeed(bot.id, val);
+            });
+            card.querySelector('.toggle-btn').onclick = () => {
+                const b = bots.find(bx => bx.id === bot.id);
+                if (b?.isRunning) stopBot(bot.id);
+                else startBot(bot.id);
+            };
+            card.querySelector('.delete-btn').onclick = () => {
+                if (confirm(`${bot.name} silinsin mi?`)) deleteBot(bot.id);
+            };
+        });
+    }
+
+    function updateBotUI(botId) {
+        const bot = bots.find(b => b.id === botId);
+        if (!bot) return;
+        const led = document.getElementById(`led-${botId}`);
+        const toggleBtn = document.querySelector(`.toggle-btn[data-id="${botId}"]`);
+        const statusSpan = document.getElementById(`status-${botId}`);
+        const card = document.getElementById(`bot-card-${botId}`);
+        
+        if (led) led.className = `led ${bot.isRunning ? 'led-green' : 'led-red'}`;
+        if (toggleBtn) toggleBtn.innerHTML = bot.isRunning ? '⏸️ Durdur' : '▶️ Başlat';
+        if (statusSpan) statusSpan.innerHTML = bot.isRunning ? '🟢 Çalışıyor' : '⚪ Durduruldu';
+        if (card) {
+            const idxDiv = card.querySelector('div[style*="margin-top: 10px"]');
+            if (idxDiv) idxDiv.innerHTML = `📌 Sıra: ${bot.currentIndex+1} / ${globalMessages.length || 0}`;
+        }
+    }
+
+    function updateBotStatus(botId, message, isRunningKeep = null) {
+        const span = document.getElementById(`status-${botId}`);
+        if (span) span.innerHTML = message;
+        if (isRunningKeep !== null) {
+            const bot = bots.find(b => b.id === botId);
+            if (bot) bot.isRunning = isRunningKeep;
+            updateBotUI(botId);
+        }
+    }
+
+    function escapeHtml(str) { return str.replace(/[&<>]/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[m])); }
+
+    // Storage functions
+    function saveMessages() { localStorage.setItem(KEY_MSGS, JSON.stringify(globalMessages)); }
+    function loadMessages() {
+        const stored = localStorage.getItem(KEY_MSGS);
+        if (stored) { try { globalMessages = JSON.parse(stored); if (!Array.isArray(globalMessages)) globalMessages = []; } catch(e) {} }
+        if (globalMessages.length === 0) globalMessages = [{ id: Date.now(), text: "Test mesajı - Arka plan kesintisiz çalışıyor" }];
+        renderMessages();
+    }
+    function saveBots() { localStorage.setItem(KEY_BOTS, JSON.stringify(bots.map(b => ({ ...b, intervalId: null })))); }
+    function loadBots() {
+        const stored = localStorage.getItem(KEY_BOTS);
+        if (stored) { try { bots = JSON.parse(stored); } catch(e) { bots = []; } }
+        if (bots.length === 0) {
+            bots = [];
+        }
+        renderBots();
+    }
+
+    // ========== ARKA PLANDA KESİNTİSİZ ÇALIŞMA İÇİN WAKELOCK + KEEPALIVE ==========
+    async function requestWakeLock() {
+        try {
+            if ('wakeLock' in navigator) {
+                wakeLock = await navigator.wakeLock.request('screen');
+                document.getElementById('keepAwakeStatus').innerHTML = '🟢 WakeLock AKTİF (ekran kapanmaz)';
+                wakeLock.addEventListener('release', () => {
+                    document.getElementById('keepAwakeStatus').innerHTML = '🟡 WakeLock serbest bırakıldı';
+                });
+            } else {
+                document.getElementById('keepAwakeStatus').innerHTML = '⚠️ WakeLock desteklenmiyor';
+            }
+        } catch (err) {
+            console.log('WakeLock hatası:', err);
+        }
+    }
+
+    // sayfa görünürlük değişince WakeLock'u yenile
+    async function handleVisibilityChange() {
+        if (document.visibilityState === 'visible') {
+            isPageActive = true;
+            await requestWakeLock();
+            // sayfa tekrar görünür olduğunda botları kontrol et
+            bots.forEach(bot => {
+                if (bot.isRunning && !bot.intervalId) {
+                    // eğer çalışıyor olmalı ama interval yoksa yeniden başlat
+                    bot.intervalId = setInterval(async () => {
+                        if (bot.isRunning) await processBot(bot.id);
+                    }, bot.speedMs);
+                    saveBots();
+                }
+            });
+        } else {
+            isPageActive = false;
+            // WakeLock'u serbest bırak (arka planda ekran kilitlenebilir ama timerlar çalışır)
+            if (wakeLock) {
+                try { await wakeLock.release(); wakeLock = null; } catch(e) {}
+            }
+        }
+    }
+
+    // PERİYODİK KEEP-ALIVE: Her 15 saniyede bir silent ping (arka plan timer'ını canlı tutar)
+    function startKeepAlive() {
+        // boş bir fetch veya AudioContext ile tarayıcıyı uyanık tut
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSilent() {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            // sessiz bir振荡器 oluştur (işitilemez)
+            const oscillator = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            gain.gain.value = 0.0001; // neredeyse sessiz
+            oscillator.connect(gain);
+            gain.connect(audioCtx.destination);
+            oscillator.start();
+            oscillator.stop(0.01);
+        }
+        // her 10 saniyede bir sessiz ses çal (arka planda timer'ı canlı tutar)
+        keepAliveInterval = setInterval(() => {
+            if (document.hidden) {
+                playSilent();
+            }
+        }, 10000);
+    }
+
+    // Global event listeners
+    document.getElementById('addMsgBtn')?.addEventListener('click', () => {
+        const input = document.getElementById('msgInput');
+        if (addMessage(input.value)) input.value = '';
+    });
+    document.getElementById('clearMsgsBtn')?.addEventListener('click', clearAllMessages);
+    document.getElementById('addBotBtn')?.addEventListener('click', () => {
+        const name = prompt("Bot adı:", "Telegram Botum");
+        if (!name) return;
+        const token = prompt("Bot Token (BotFather'dan al):", "");
+        if (!token) return;
+        const chatId = prompt("Chat ID (örn: -1001234567890 veya 123456789):", "");
+        if (!chatId) return;
+        const speed = parseInt(prompt("Hız (saniye cinsinden, örn: 2):", "2"), 10) * 1000;
+        addBot(name, token, chatId, isNaN(speed) ? 2500 : speed);
+    });
+
+    // Bildirim izni
+    if (Notification.permission === 'default') Notification.requestPermission();
+
+    // Initialize
+    loadMessages();
+    loadBots();
+    requestWakeLock();
+    startKeepAlive();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    
+    // Periyodik UI güncelleme
+    setInterval(() => {
+        bots.forEach(b => updateBotUI(b.id));
+    }, 2000);
+
+    // Sayfa kapanınca interval'leri temizle
+    window.addEventListener('beforeunload', () => {
+        bots.forEach(b => { if (b.intervalId) clearInterval(b.intervalId); });
+        if (keepAliveInterval) clearInterval(keepAliveInterval);
+    });
+</script>
+</body>
+</html>
